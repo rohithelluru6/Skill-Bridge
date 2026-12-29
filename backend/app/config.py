@@ -14,9 +14,13 @@ class Settings:
     PORT: int = int(os.getenv("PORT", "8000"))
     HOST: str = os.getenv("HOST", "0.0.0.0")
 
-    # Environment detection (Render automatically sets RENDER=true)
+    # Environment detection (Render sets RENDER=true, Railway sets RAILWAY_ENVIRONMENT / RAILWAY_PROJECT_ID)
     IS_RENDER: bool = os.getenv("RENDER", "").lower() in ("true", "1", "yes")
-    ENVIRONMENT: str = os.getenv("ENVIRONMENT", "production" if IS_RENDER else "development").lower()
+    IS_RAILWAY: bool = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    ENVIRONMENT: str = os.getenv(
+        "ENVIRONMENT",
+        "production" if (IS_RENDER or IS_RAILWAY) else "development",
+    ).lower()
     IS_PRODUCTION: bool = ENVIRONMENT == "production"
 
     # Database
