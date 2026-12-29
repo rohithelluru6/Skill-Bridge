@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Compass, Mail, Lock, ArrowRight, Loader2, AlertCircle, Sparkles, User, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { apiRequest } from '../../api/client';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -10,6 +11,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [demoEnabled, setDemoEnabled] = useState(false);
+
+  useEffect(() => {
+    apiRequest('/api/health')
+      .then((health) => setDemoEnabled(Boolean(health.demo_accounts)))
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,30 +70,32 @@ export default function LoginPage() {
       <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md px-4">
         <div className="bg-white py-8 px-6 sm:px-10 shadow-xl border border-slate-200/80 rounded-2xl space-y-6">
           {/* Quick 1-Click Demo Login Bar */}
-          <div className="p-3.5 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/70 text-xs">
-            <div className="flex items-center space-x-1.5 font-bold text-blue-900 mb-2">
-              <Sparkles size={14} className="text-blue-600" />
-              <span>1-Click Quick Demo Sign In</span>
+          {demoEnabled && (
+            <div className="p-3.5 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/70 text-xs">
+              <div className="flex items-center space-x-1.5 font-bold text-blue-900 mb-2">
+                <Sparkles size={14} className="text-blue-600" />
+                <span>1-Click Quick Demo Sign In</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDemoFill('student@skillbridge.edu', 'password123')}
+                  className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-lg bg-white border border-blue-200 text-blue-800 font-semibold hover:bg-blue-600 hover:text-white transition-colors"
+                >
+                  <User size={13} />
+                  <span>Demo Student</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemoFill('admin@skillbridge.edu', 'admin123')}
+                  className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-lg bg-white border border-purple-200 text-purple-800 font-semibold hover:bg-purple-700 hover:text-white transition-colors"
+                >
+                  <ShieldCheck size={13} />
+                  <span>Demo Admin</span>
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleDemoFill('student@skillbridge.edu', 'password123')}
-                className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-lg bg-white border border-blue-200 text-blue-800 font-semibold hover:bg-blue-600 hover:text-white transition-colors"
-              >
-                <User size={13} />
-                <span>Demo Student</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDemoFill('admin@skillbridge.edu', 'admin123')}
-                className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-lg bg-white border border-purple-200 text-purple-800 font-semibold hover:bg-purple-700 hover:text-white transition-colors"
-              >
-                <ShieldCheck size={13} />
-                <span>Demo Admin</span>
-              </button>
-            </div>
-          </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start space-x-2">

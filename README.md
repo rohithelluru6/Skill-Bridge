@@ -206,6 +206,22 @@ The database includes 14 relational tables:
 
 ---
 
+## 🚆 Deploy on Railway
+
+One service serves both the API and the React app (`Dockerfile`, `railway.json`), plus a Postgres database.
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `JWT_SECRET` | long random string (required) |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | optional, creates the first admin |
+| `GEMINI_API_KEY` or `OPENAI_API_KEY` | optional |
+| `SEED_DEMO_ACCOUNTS` | `true` only for a throwaway demo; the passwords are public |
+
+In production, demo accounts are not created and password reset is disabled (there is no email delivery).
+
+---
+
 ## 🌐 Production Deployment (Vercel + Render + Neon PostgreSQL)
 
 ### Architecture
