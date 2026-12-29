@@ -48,6 +48,14 @@ class Settings:
     JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "43200"))  # 30 days
 
+    # Accounts. Demo logins use public passwords, so production must opt in.
+    SEED_DEMO_ACCOUNTS: bool = os.getenv(
+        "SEED_DEMO_ACCOUNTS",
+        "false" if IS_PRODUCTION else "true",
+    ).lower() in ("true", "1", "yes")
+    ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "").strip().lower()
+    ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "")
+
     # AI Services
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "").strip()

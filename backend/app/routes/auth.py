@@ -1,5 +1,6 @@
 import time
 from fastapi import APIRouter, HTTPException, status, Depends
+from app.config import settings
 from app.database import db
 from app.auth.security import get_password_hash, verify_password, create_access_token, decode_access_token
 from app.auth.dependencies import get_current_user
@@ -85,6 +86,14 @@ def logout(current_user: dict = Depends(get_current_user)):
 
 @router.post("/forgot-password")
 def forgot_password(req: ForgotPasswordRequest):
+    # There is no email delivery, so returning the token would let anyone
+    # who knows an email address take over that account.
+    if settings.IS_PRODUCTION:
+        return {
+            "message": "Password reset by email is not available yet. Please contact your administrator.",
+            "demo_reset_token": None
+        }
+
     user = db.query_one("SELECT id, email, full_name FROM users WHERE LOWER(email) = LOWER(?)", (req.email.strip(),))
     if not user:
         # Prevent account enumeration: return success regardless

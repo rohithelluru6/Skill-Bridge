@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from app.config import settings
 from app.database import init_db, db
-from app.seed_data import seed_database
+from app.seed_data import seed_database, ensure_admin
 from app.routes import auth, students, skills, careers, ai, progress, admin
 
 # Setup logging
@@ -21,7 +21,7 @@ logger = logging.getLogger("skillbridge")
 async def lifespan(app: FastAPI):
     # Startup: Validate production security settings, initialize schema, and seed master data
     if settings.IS_PRODUCTION and "change_in_production" in settings.JWT_SECRET:
-        logger.warning("JWT_SECRET is using the default dev placeholder! Set a strong secret in Render env vars.")
+        raise RuntimeError("FATAL: set JWT_SECRET to a long random value in production.")
     logger.info(
         f"Starting Skill Bridge ({settings.ENVIRONMENT}) using "
         f"{'PostgreSQL' if db.is_postgres else 'SQLite'}..."
@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI):
     init_db()
     logger.info("Checking/seeding initial master data catalog...")
     seed_database()
+    ensure_admin()
     logger.info("Skill Bridge backend ready!")
     yield
     logger.info("Shutting down Skill Bridge backend...")
@@ -72,6 +73,7 @@ def health_check():
         "ai_provider": settings.AI_PROVIDER,
         "has_gemini_key": bool(settings.GEMINI_API_KEY),
         "has_openai_key": bool(settings.OPENAI_API_KEY),
+        "demo_accounts": settings.SEED_DEMO_ACCOUNTS,
     }
     if not db_ok:
         return JSONResponse(status_code=503, content=payload)
@@ -95,8 +97,10 @@ if os.path.exists(client_dist):
         if full_path.startswith("api/"):
             return JSONResponse(status_code=404, content={"detail": "API endpoint not found"})
         
-        file_path = os.path.join(client_dist, full_path)
-        if os.path.isfile(file_path):
+        # Only serve files that resolve inside the build directory
+        root_dir = os.path.realpath(client_dist)
+        file_path = os.path.realpath(os.path.join(root_dir, full_path))
+        if file_path.startswith(root_dir + os.sep) and os.path.isfile(file_path):
             return FileResponse(file_path)
             
         index_file = os.path.join(client_dist, "index.html")

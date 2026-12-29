@@ -40,7 +40,7 @@ const KNOWLEDGE_BASE = [
   },
   {
     keywords: ['login', 'sign in', 'demo login', 'credentials', 'password'],
-    answer: "You can log in via the 'Log In' link in the navbar. For quick testing, use the 1-click Demo buttons: Student (student@skillbridge.edu / password123) or Admin (admin@skillbridge.edu / admin123)."
+    answer: "You can log in via the 'Log In' link in the navbar. If you don't have an account yet, use 'Register' to create one."
   },
   {
     keywords: ['student dashboard', 'dashboard features', 'what is in dashboard'],

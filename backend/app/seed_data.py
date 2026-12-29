@@ -2,8 +2,22 @@ import json
 import logging
 from app.database import db
 from app.auth.security import get_password_hash
+from app.config import settings
 
 logger = logging.getLogger("skillbridge.seed")
+
+def ensure_admin():
+    """Creates the admin from ADMIN_EMAIL / ADMIN_PASSWORD if that email is unused."""
+    if not (settings.ADMIN_EMAIL and settings.ADMIN_PASSWORD):
+        return
+    if db.query_one("SELECT id FROM users WHERE LOWER(email) = ?", (settings.ADMIN_EMAIL,)):
+        return
+    db.execute("""
+        INSERT INTO users (email, password_hash, full_name, role)
+        VALUES (?, ?, 'Administrator', 'admin')
+    """, (settings.ADMIN_EMAIL, get_password_hash(settings.ADMIN_PASSWORD)))
+    logger.info("Admin account created from ADMIN_EMAIL.")
+
 
 def seed_database():
     """Seeds default skills, careers, learning resources, projects, assessments, and sample accounts."""
@@ -427,7 +441,14 @@ def seed_database():
                 VALUES (?, ?, ?, ?, ?, ?)
             """, (sid, q, json.dumps(options), correct_idx, diff, exp))
 
-    # 6. Default Demo Accounts
+    if settings.SEED_DEMO_ACCOUNTS:
+        _seed_demo_accounts(skill_map, career_map)
+
+    logger.info("Database seeding completed successfully!")
+
+
+def _seed_demo_accounts(skill_map, career_map):
+    # Default demo accounts
     # Demo Admin
     admin_pw = get_password_hash("admin123")
     admin_id = db.execute("""
@@ -484,5 +505,3 @@ def seed_database():
             generate_rule_based_roadmap(student_id, ai_career_id, 18)
     except Exception as e:
         logger.warning(f"Demo roadmap pre-generation notice: {e}")
-
-    logger.info("Database seeding completed successfully!")
