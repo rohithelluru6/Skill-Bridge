@@ -2,34 +2,70 @@ import os
 import sqlite3
 import json
 import logging
+from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from typing import Any, List, Dict, Optional
 from app.config import settings
 
 logger = logging.getLogger("skillbridge.database")
 
+
+def _normalize_postgres_url(raw_url: str) -> str:
+    """Normalizes postgres:// -> postgresql:// and enforces sslmode=require for Neon/remote hosts."""
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    is_remote = host not in ("", "localhost", "127.0.0.1")
+    query_params = parse_qs(parsed.query)
+    if is_remote and "sslmode" not in query_params:
+        query_params["sslmode"] = ["require"]
+        new_query = urlencode(query_params, doseq=True)
+        url = urlunparse(parsed._replace(query=new_query))
+    return url
+
+
 # Detect available database backend
 USE_POSTGRES = False
+POSTGRES_URL = ""
 pg_pool = None
+psycopg2 = None
+psycopg2_extras = None
 
-if "postgresql://" in settings.DATABASE_URL or "postgres://" in settings.DATABASE_URL:
+if settings.DATABASE_URL.startswith("postgresql://") or settings.DATABASE_URL.startswith("postgres://"):
+    POSTGRES_URL = _normalize_postgres_url(settings.DATABASE_URL)
     try:
-        import psycopg2
-        import psycopg2.pool
-        import psycopg2.extras
+        import psycopg2 as _psycopg2
+        import psycopg2.pool as _psycopg2_pool
+        import psycopg2.extras as _psycopg2_extras
+
+        psycopg2 = _psycopg2
+        psycopg2_extras = _psycopg2_extras
 
         try:
-            # Test direct connection
-            test_conn = psycopg2.connect(settings.DATABASE_URL, connect_timeout=3)
+            test_conn = psycopg2.connect(POSTGRES_URL, connect_timeout=10)
             test_conn.close()
-            pg_pool = psycopg2.pool.SimpleConnectionPool(1, 20, settings.DATABASE_URL)
+            pg_pool = _psycopg2_pool.ThreadedConnectionPool(1, 10, POSTGRES_URL)
             USE_POSTGRES = True
             logger.info("Connected successfully to PostgreSQL database!")
         except Exception as conn_err:
-            logger.warning(f"PostgreSQL connection test failed ({conn_err}). Falling back to embedded SQLite.")
+            if settings.REQUIRE_POSTGRES:
+                raise RuntimeError(
+                    f"FATAL: Production PostgreSQL connection failed ({conn_err}). "
+                    "Verify your DATABASE_URL environment variable (e.g. Neon PostgreSQL)."
+                ) from conn_err
+            logger.warning(f"PostgreSQL connection test failed ({conn_err}). Falling back to local SQLite.")
             USE_POSTGRES = False
-    except ImportError:
-        logger.info("psycopg2 not installed. Using high-performance embedded SQLite database.")
+    except ImportError as imp_err:
+        if settings.REQUIRE_POSTGRES:
+            raise RuntimeError("FATAL: psycopg2-binary is required in production.") from imp_err
+        logger.info("psycopg2 not installed. Using embedded SQLite database for local development.")
         USE_POSTGRES = False
+elif settings.REQUIRE_POSTGRES:
+    raise RuntimeError(
+        "FATAL: Production requires a PostgreSQL DATABASE_URL (e.g. Neon PostgreSQL). "
+        "SQLite is only permitted for local development."
+    )
 
 
 class DatabaseManager:
@@ -37,10 +73,29 @@ class DatabaseManager:
         self.is_postgres = USE_POSTGRES
         self.sqlite_file = settings.SQLITE_PATH
 
-    def get_connection(self):
-        if self.is_postgres and pg_pool:
+    def _get_live_pg_conn(self):
+        """Gets a live connection from the pool, recovering cleanly from Neon idle disconnects."""
+        conn = pg_pool.getconn()
+        try:
+            if conn.closed:
+                pg_pool.putconn(conn, close=True)
+                conn = pg_pool.getconn()
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1;")
+            return conn
+        except Exception:
+            try:
+                pg_pool.putconn(conn, close=True)
+            except Exception:
+                pass
             conn = pg_pool.getconn()
             conn.autocommit = True
+            return conn
+
+    def get_connection(self):
+        if self.is_postgres and pg_pool:
+            conn = self._get_live_pg_conn()
             return conn, True
         else:
             conn = sqlite3.connect(self.sqlite_file)
@@ -48,19 +103,38 @@ class DatabaseManager:
             conn.execute("PRAGMA foreign_keys = ON;")
             return conn, False
 
-    def release_connection(self, conn, is_pg: bool):
+    def release_connection(self, conn, is_pg: bool, broken: bool = False):
         if is_pg and pg_pool:
-            pg_pool.putconn(conn)
+            try:
+                pg_pool.putconn(conn, close=broken or bool(conn.closed))
+            except Exception:
+                pass
         else:
             conn.close()
 
+    def ping(self) -> bool:
+        """Returns True if the database is reachable."""
+        conn, is_pg = self.get_connection()
+        broken = False
+        try:
+            with conn.cursor() if is_pg else _SQLiteCursorCtx(conn) as cur:
+                cur.execute("SELECT 1;")
+                cur.fetchone()
+            return True
+        except Exception as err:
+            broken = True
+            logger.error(f"Database ping failed: {err}")
+            return False
+        finally:
+            self.release_connection(conn, is_pg, broken=broken)
+
     def query(self, sql: str, params: tuple = ()) -> List[Dict[str, Any]]:
         conn, is_pg = self.get_connection()
+        broken = False
         try:
             if is_pg:
-                # Convert ? to %s for postgres
                 pg_sql = sql.replace("?", "%s")
-                with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                with conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor) as cur:
                     cur.execute(pg_sql, params)
                     if cur.description is not None:
                         rows = cur.fetchall()
@@ -73,8 +147,12 @@ class DatabaseManager:
                     rows = cur.fetchall()
                     return [dict(row) for row in rows]
                 return []
+        except Exception:
+            if is_pg and conn.closed:
+                broken = True
+            raise
         finally:
-            self.release_connection(conn, is_pg)
+            self.release_connection(conn, is_pg, broken=broken)
 
     def query_one(self, sql: str, params: tuple = ()) -> Optional[Dict[str, Any]]:
         rows = self.query(sql, params)
@@ -83,15 +161,15 @@ class DatabaseManager:
     def execute(self, sql: str, params: tuple = ()) -> int:
         """Executes INSERT/UPDATE/DELETE and returns lastrowid or affected rows."""
         conn, is_pg = self.get_connection()
+        broken = False
         try:
             if is_pg:
                 pg_sql = sql.replace("?", "%s")
-                # Add RETURNING id if it's an INSERT without RETURNING
                 has_insert = pg_sql.strip().upper().startswith("INSERT INTO")
                 has_returning = "RETURNING" in pg_sql.upper()
                 if has_insert and not has_returning:
-                    pg_sql += " RETURNING id;"
-                
+                    pg_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id;"
+
                 with conn.cursor() as cur:
                     cur.execute(pg_sql, params)
                     if has_insert and cur.description:
@@ -103,11 +181,16 @@ class DatabaseManager:
                 cur.execute(sql, params)
                 conn.commit()
                 return cur.lastrowid or cur.rowcount
+        except Exception:
+            if is_pg and conn.closed:
+                broken = True
+            raise
         finally:
-            self.release_connection(conn, is_pg)
+            self.release_connection(conn, is_pg, broken=broken)
 
     def execute_many(self, sql: str, param_list: List[tuple]):
         conn, is_pg = self.get_connection()
+        broken = False
         try:
             if is_pg:
                 pg_sql = sql.replace("?", "%s")
@@ -117,8 +200,26 @@ class DatabaseManager:
                 cur = conn.cursor()
                 cur.executemany(sql, param_list)
                 conn.commit()
+        except Exception:
+            if is_pg and conn.closed:
+                broken = True
+            raise
         finally:
-            self.release_connection(conn, is_pg)
+            self.release_connection(conn, is_pg, broken=broken)
+
+
+class _SQLiteCursorCtx:
+    def __init__(self, conn):
+        self.conn = conn
+        self.cur = None
+
+    def __enter__(self):
+        self.cur = self.conn.cursor()
+        return self.cur
+
+    def __exit__(self, exc_type, exc, tb):
+        if self.cur:
+            self.cur.close()
 
 
 db = DatabaseManager()
@@ -135,6 +236,14 @@ def init_db():
             try:
                 with conn.cursor() as cur:
                     cur.execute(schema_sql)
+                    # Non-destructive column migrations for existing PostgreSQL DBs
+                    cur.execute("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS custom_role_id INTEGER;")
+                    cur.execute("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS custom_target_role VARCHAR(150);")
+                    cur.execute("ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS is_custom_role BOOLEAN DEFAULT FALSE;")
+                    cur.execute("ALTER TABLE skill_gap_analyses ADD COLUMN IF NOT EXISTS custom_role_id INTEGER;")
+                    cur.execute("ALTER TABLE skill_gap_analyses ADD COLUMN IF NOT EXISTS custom_role_title VARCHAR(150);")
+                    cur.execute("ALTER TABLE roadmaps ADD COLUMN IF NOT EXISTS custom_role_id INTEGER;")
+                    cur.execute("ALTER TABLE roadmaps ADD COLUMN IF NOT EXISTS custom_role_title VARCHAR(150);")
                 logger.info("PostgreSQL schema successfully initialized.")
             finally:
                 db.release_connection(conn, is_pg)
@@ -163,6 +272,9 @@ def init_db():
                 current_academic_year TEXT NOT NULL,
                 graduation_year INTEGER NOT NULL,
                 target_career_id INTEGER,
+                custom_role_id INTEGER,
+                custom_target_role TEXT,
+                is_custom_role INTEGER DEFAULT 0,
                 bio TEXT,
                 github_url TEXT,
                 linkedin_url TEXT,
@@ -217,6 +329,8 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
                 career_id INTEGER REFERENCES career_paths(id) ON DELETE CASCADE,
+                custom_role_id INTEGER,
+                custom_role_title TEXT,
                 overall_readiness_score REAL NOT NULL,
                 summary TEXT,
                 strength_analysis TEXT,
@@ -231,6 +345,8 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
                 career_id INTEGER REFERENCES career_paths(id) ON DELETE CASCADE,
+                custom_role_id INTEGER,
+                custom_role_title TEXT,
                 title TEXT NOT NULL,
                 overview TEXT,
                 estimated_duration_weeks INTEGER DEFAULT 16,
@@ -318,7 +434,43 @@ def init_db():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 last_search_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS user_custom_roles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                role_title TEXT NOT NULL,
+                category TEXT DEFAULT 'Custom Career Track',
+                description TEXT,
+                industry_expectations TEXT,
+                average_salary_range TEXT,
+                demand_level TEXT DEFAULT 'High',
+                required_skills TEXT,
+                tools_and_technologies TEXT,
+                projects TEXT,
+                resources TEXT,
+                ai_provider TEXT,
+                ai_generated INTEGER DEFAULT 0,
+                is_active INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
             """)
+            # Non-destructive column migrations for existing SQLite databases
+            sqlite_migrations = [
+                ("student_profiles", "custom_role_id", "INTEGER"),
+                ("student_profiles", "custom_target_role", "TEXT"),
+                ("student_profiles", "is_custom_role", "INTEGER DEFAULT 0"),
+                ("skill_gap_analyses", "custom_role_id", "INTEGER"),
+                ("skill_gap_analyses", "custom_role_title", "TEXT"),
+                ("roadmaps", "custom_role_id", "INTEGER"),
+                ("roadmaps", "custom_role_title", "TEXT"),
+            ]
+            for table_name, col_name, col_type in sqlite_migrations:
+                cur.execute(f"PRAGMA table_info({table_name});")
+                existing_cols = {row[1] for row in cur.fetchall()}
+                if col_name not in existing_cols:
+                    cur.execute(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type};")
+                    logger.info(f"Migrated SQLite table '{table_name}' adding column '{col_name}'.")
             conn.commit()
             logger.info("SQLite database schema initialized successfully.")
         finally:

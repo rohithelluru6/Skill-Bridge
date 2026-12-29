@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from app.config import settings
-from app.database import init_db
+from app.database import init_db, db
 from app.seed_data import seed_database
 from app.routes import auth, students, skills, careers, ai, progress, admin
 
@@ -19,10 +19,15 @@ logger = logging.getLogger("skillbridge")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Initialize schema and seed data
-    logger.info("Initializing Skill Bridge database schema...")
+    # Startup: Validate production security settings, initialize schema, and seed master data
+    if settings.IS_PRODUCTION and "change_in_production" in settings.JWT_SECRET:
+        logger.warning("JWT_SECRET is using the default dev placeholder! Set a strong secret in Render env vars.")
+    logger.info(
+        f"Starting Skill Bridge ({settings.ENVIRONMENT}) using "
+        f"{'PostgreSQL' if db.is_postgres else 'SQLite'}..."
+    )
     init_db()
-    logger.info("Seeding initial data catalog...")
+    logger.info("Checking/seeding initial master data catalog...")
     seed_database()
     logger.info("Skill Bridge backend ready!")
     yield
@@ -35,22 +40,17 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS configuration
-origins = [
-    "http://localhost:5173",
-    "http://localhost:3000",
-    "http://127.0.0.1:5173",
-    "http://127.0.0.1:3000",
-    "*"
-]
+# CORS configuration (explicit origins + optional Vercel preview deployments)
+cors_kwargs = {
+    "allow_origins": settings.ALLOWED_ORIGINS,
+    "allow_credentials": True,
+    "allow_methods": ["*"],
+    "allow_headers": ["*"],
+}
+if settings.ALLOW_VERCEL_PREVIEWS:
+    cors_kwargs["allow_origin_regex"] = r"^https://[a-zA-Z0-9-]+\.vercel\.app$"
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 # Include API Routers
 app.include_router(auth.router)
@@ -63,12 +63,24 @@ app.include_router(admin.router)
 
 @app.get("/api/health")
 def health_check():
-    return {
-        "status": "healthy",
+    db_ok = db.ping()
+    payload = {
+        "status": "healthy" if db_ok else "degraded",
+        "environment": settings.ENVIRONMENT,
+        "database_backend": "postgresql" if db.is_postgres else "sqlite",
+        "database_connected": db_ok,
         "ai_provider": settings.AI_PROVIDER,
         "has_gemini_key": bool(settings.GEMINI_API_KEY),
-        "has_openai_key": bool(settings.OPENAI_API_KEY)
+        "has_openai_key": bool(settings.OPENAI_API_KEY),
     }
+    if not db_ok:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
+
+@app.get("/health")
+def health_check_root():
+    """Alias health check endpoint for hosting platforms."""
+    return health_check()
 
 # Check for production client build
 client_dist = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "client", "dist")

@@ -87,6 +87,128 @@ CURATED_RESOURCES_DATABASE: Dict[str, Dict[str, List[Dict[str, Any]]]] = {
             }
         ]
     },
+    "java": {
+        "core": [
+            {
+                "title": "Oracle Java Tutorials & Developer Guide",
+                "platform": "Oracle Java Documentation",
+                "url": "https://docs.oracle.com/javase/tutorial/",
+                "description": "Official comprehensive guide covering Java language basics, OOP principles, generics, collections, and exception handling.",
+                "what_you_will_learn": "Class design, JVM mechanics, OOP inheritance and polymorphism, memory handling, and modern Java syntax.",
+                "difficulty": "Beginner",
+                "resource_type": "Documentation",
+                "why_recommended": "The definitive authoritative reference written directly by Oracle Java core architects."
+            },
+            {
+                "title": "University of Helsinki Java Programming MOOC (MOOC.fi)",
+                "platform": "University of Helsinki",
+                "url": "https://java-programming.mooc.fi/",
+                "description": "Globally acclaimed hands-on course with automated test grading covering procedural and object-oriented Java programming from scratch.",
+                "what_you_will_learn": "Algorithmic thinking, object-oriented design, test-driven development, and data structures in Java.",
+                "difficulty": "Beginner",
+                "resource_type": "Interactive Course",
+                "why_recommended": "Widely recognized by university educators as the gold standard for mastering foundational Java programming."
+            },
+            {
+                "title": "Spring Boot 3 Full Course - Build RESTful Microservices",
+                "platform": "freeCodeCamp / YouTube",
+                "url": "https://www.youtube.com/watch?v=9SGDpanrc8U",
+                "description": "Comprehensive video masterclass covering Spring Boot architecture, Spring Data JPA, PostgreSQL integration, and Docker containerization.",
+                "what_you_will_learn": "RESTful endpoints, dependency injection, JPA entities, database migrations, and microservice communication.",
+                "difficulty": "Intermediate",
+                "resource_type": "Video Tutorial",
+                "why_recommended": "Essential enterprise framework mastery needed for top engineering placements and backend developer roles."
+            },
+            {
+                "title": "GeeksforGeeks Java Programming Master Track",
+                "platform": "GeeksforGeeks",
+                "url": "https://www.geeksforgeeks.org/java/",
+                "description": "Comprehensive topic-by-topic tutorials, code examples, multithreading patterns, and technical interview questions.",
+                "what_you_will_learn": "Java Collections Framework, memory allocation, multi-threaded programming, and placement interview solutions.",
+                "difficulty": "Beginner",
+                "resource_type": "Article",
+                "why_recommended": "GeeksforGeeks provides exact interview problems and code snippets asked by product companies."
+            },
+            {
+                "title": "Baeldung: Learn Spring & Advanced Java Patterns",
+                "platform": "Baeldung",
+                "url": "https://www.baeldung.com/start-here",
+                "description": "In-depth enterprise engineering tutorials covering design patterns, hibernate performance, and concurrency.",
+                "what_you_will_learn": "Enterprise design patterns, Spring security, and JVM performance tuning.",
+                "difficulty": "Advanced",
+                "resource_type": "Article",
+                "why_recommended": "Baeldung is the industry-standard reference for senior Java backend developers."
+            }
+        ]
+    },
+    "c": {
+        "core": [
+            {
+                "title": "CS50 Introduction to Computer Science (Harvard C Track)",
+                "platform": "Harvard Online / edX",
+                "url": "https://cs50.harvard.edu/x/",
+                "description": "Harvard's legendary foundational computer science course teaching pointers, dynamic memory allocation, and algorithmic thinking in C.",
+                "what_you_will_learn": "Manual memory management (malloc/free), pointer arithmetic, linked lists, hash tables, and computational complexity.",
+                "difficulty": "Beginner",
+                "resource_type": "Free Online Course",
+                "why_recommended": "Professor David J. Malan delivers unmatched pedagogy transforming abstract computer science concepts into intuitive mental models."
+            },
+            {
+                "title": "GNU C Reference Manual & Language Standards",
+                "platform": "GNU Documentation",
+                "url": "https://www.gnu.org/software/gnu-c-manual/gnu-c-manual.html",
+                "description": "Standard technical reference covering lexical elements, data types, expressions, statements, functions, and memory layout.",
+                "what_you_will_learn": "ISO C standard syntax, bitwise manipulation, memory addressing, and compiler optimization flags.",
+                "difficulty": "Intermediate",
+                "resource_type": "Documentation",
+                "why_recommended": "Essential documentation for systems programmers working close to hardware and operating systems."
+            },
+            {
+                "title": "GeeksforGeeks C Programming Language Portal",
+                "platform": "GeeksforGeeks",
+                "url": "https://www.geeksforgeeks.org/c-programming-language/",
+                "description": "Structured guide with code examples covering pointers, structures, file handling, and classic algorithm implementations in C.",
+                "what_you_will_learn": "Pointers, dynamic arrays, file streams, and fundamental coding challenges.",
+                "difficulty": "Beginner",
+                "resource_type": "Article",
+                "why_recommended": "Concise code snippets and debugging tips specifically tailored for university students."
+            }
+        ]
+    },
+    "c++": {
+        "core": [
+            {
+                "title": "LearnCpp.com - Complete Modern C++ Tutorials",
+                "platform": "LearnCpp.com",
+                "url": "https://www.learncpp.com/",
+                "description": "Comprehensive tutorial covering foundational syntax through modern C++20 features, object-oriented design, and templates.",
+                "what_you_will_learn": "Classes, inheritance, polymorphism, operator overloading, smart pointers, templates, and exception safety.",
+                "difficulty": "Beginner to Intermediate",
+                "resource_type": "Documentation",
+                "why_recommended": "Universally recognized by the C++ community as the highest quality free learning guide available."
+            },
+            {
+                "title": "cppreference.com - Complete C++ Standard Library Reference",
+                "platform": "cppreference.com",
+                "url": "https://en.cppreference.com/w/",
+                "description": "Definitive technical specification and reference manual for the C++ standard library, containers, iterators, and concurrency.",
+                "what_you_will_learn": "Standard Template Library (STL), memory management, multithreading, and time complexity guarantees.",
+                "difficulty": "Advanced",
+                "resource_type": "Documentation",
+                "why_recommended": "The exact technical reference consulted daily by professional systems and game engine engineers."
+            },
+            {
+                "title": "C++ Full Course for Beginners",
+                "platform": "freeCodeCamp / YouTube",
+                "url": "https://www.youtube.com/watch?v=vLnPwxZdW4Y",
+                "description": "Complete 4-hour video tutorial walking through C++ fundamentals, control structures, pointers, and object-oriented programming.",
+                "what_you_will_learn": "Variables, functions, memory pointers, constructors/destructors, and inheritance in C++.",
+                "difficulty": "Beginner",
+                "resource_type": "Video Tutorial",
+                "why_recommended": "Clear, step-by-step video instruction perfect for students starting their C++ journey."
+            }
+        ]
+    },
     "web development": {
         "javascript": [
             {

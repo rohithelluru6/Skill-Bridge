@@ -57,17 +57,24 @@ class AssessmentSubmissionRequest(BaseModel):
 class CareerSelectRequest(BaseModel):
     career_id: int
 
+class CustomRoleRequest(BaseModel):
+    role_title: str = Field(..., min_length=2, max_length=100)
+    force_regenerate: Optional[bool] = False
+
 class GapAnalysisRequest(BaseModel):
     career_id: Optional[int] = None
+    custom_role_id: Optional[int] = None
 
 class RoadmapGenerateRequest(BaseModel):
     career_id: Optional[int] = None
+    custom_role_id: Optional[int] = None
     available_hours_per_week: Optional[int] = None
     force_regenerate: Optional[bool] = False
 
 class ResourceRecommendRequest(BaseModel):
     skill_ids: Optional[List[int]] = None
     career_id: Optional[int] = None
+    custom_role_id: Optional[int] = None
 
 class TaskToggleRequest(BaseModel):
     task_id: int

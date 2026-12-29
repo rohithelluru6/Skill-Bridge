@@ -1,5 +1,6 @@
 // Centralized API client with automatic token handling
-const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+const RAW_API_BASE_URL = import.meta.env.VITE_API_URL || '';
+const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, '');
 
 export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem('skillbridge_token');
@@ -64,6 +65,12 @@ export const api = {
   getCareers: () => apiRequest('/api/careers'),
   getCareerDetails: (id) => apiRequest(`/api/careers/${id}`),
   selectCareerGoal: (careerId) => apiRequest('/api/careers/select-goal', { method: 'POST', body: JSON.stringify({ career_id: careerId }) }),
+  getCurrentCustomRole: () => apiRequest('/api/careers/custom-role/current'),
+  saveCustomRole: (roleTitle, forceRegenerate = false) =>
+    apiRequest('/api/careers/custom-role', {
+      method: 'POST',
+      body: JSON.stringify({ role_title: roleTitle, force_regenerate: forceRegenerate }),
+    }),
 
   // AI & Recommendations
   getSkillGapAnalysis: (careerId) => apiRequest('/api/ai/skill-gap-analysis', { method: 'POST', body: JSON.stringify({ career_id: careerId }) }),

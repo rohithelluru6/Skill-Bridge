@@ -279,6 +279,22 @@ def seed_database():
         # Docker & Cloud
         ("Docker", "Docker Official Getting Started Guide", "Learn containerization, Dockerfiles, multi-stage builds, and docker-compose.", "Official Documentation", "https://docs.docker.com/get-started/", "Beginner", "12 hours"),
         ("Cloud Computing", "AWS Free Tier & Well-Architected Framework", "Hands-on cloud architecture blueprints, EC2, S3, RDS, and Lambda.", "Official Documentation", "https://aws.amazon.com/architecture/well-architected/", "Intermediate", "35 hours"),
+        ("Cloud Computing", "AWS Cloud Practitioner Essentials", "Official free introductory digital course covering fundamental AWS cloud concepts, security, and pricing.", "Free Online Course", "https://aws.amazon.com/training/digital/aws-cloud-practitioner-essentials/", "Beginner", "15 hours"),
+        # Java
+        ("Java", "Oracle Java Tutorials & Developer Guide", "Official Oracle tutorials covering core language syntax, OOP, generics, collections, and exceptions.", "Official Documentation", "https://docs.oracle.com/javase/tutorial/", "Beginner", "25 hours"),
+        ("Java", "University of Helsinki Java Programming MOOC (MOOC.fi)", "World-renowned interactive Java course with automated unit testing and real programming exercises.", "Free Online Course", "https://java-programming.mooc.fi/", "Beginner", "60 hours"),
+        ("Java", "Spring Boot 3 Quick Start & RESTful Microservices", "Hands-on architectural guide to building production APIs with Spring Boot, Spring Data JPA, and security.", "Free Online Course", "https://spring.io/guides/tutorials/rest/", "Intermediate", "20 hours"),
+        ("Java", "GeeksforGeeks Java Programming Language Master Track", "Complete topic-by-topic guide covering multithreading, collections, memory management, and interview questions.", "Practice Platform", "https://www.geeksforgeeks.org/java/", "Beginner", "35 hours"),
+        ("Java", "Baeldung: Learn Spring & Advanced Java Patterns", "In-depth enterprise engineering tutorials covering design patterns, hibernate performance, and concurrency.", "Official Documentation", "https://www.baeldung.com/start-here", "Advanced", "40 hours"),
+        # C & C++
+        ("C", "CS50 Introduction to Computer Science (Harvard C Track)", "Harvard foundational computational thinking course using C for memory, pointers, and algorithms.", "Free Online Course", "https://cs50.harvard.edu/x/", "Beginner", "50 hours"),
+        ("C", "GNU C Reference Manual & Language Standards", "Standard reference for ISO C, pointers, memory layout, compilation with GCC, and system calls.", "Official Documentation", "https://www.gnu.org/software/gnu-c-manual/gnu-c-manual.html", "Intermediate", "20 hours"),
+        ("C", "GeeksforGeeks C Programming Language Portal", "Practical code examples of pointers, structs, file handling, and dynamic memory allocation (malloc/free).", "Practice Platform", "https://www.geeksforgeeks.org/c-programming-language/", "Beginner", "30 hours"),
+        ("C++", "LearnCpp.com - Complete Modern C++ Tutorials", "Universally praised as the finest free tutorial for learning C++ from basic syntax to modern C++20 features.", "Official Documentation", "https://www.learncpp.com/", "Beginner", "65 hours"),
+        ("C++", "cppreference.com - Complete C++ Standard Library Reference", "Definitive technical reference for the C++ STL, containers, iterators, smart pointers, and concurrency.", "Official Documentation", "https://en.cppreference.com/w/", "Advanced", "45 hours"),
+        ("C++", "NeetCode / LeetCode C++ Competitive Programming", "Visual problem solving and optimal algorithm implementations utilizing C++ vector, map, and priority_queue.", "Practice Platform", "https://neetcode.io/roadmap", "Intermediate", "40 hours"),
+        # DSA
+        ("Data Structures", "GeeksforGeeks Data Structures & Algorithms Roadmap", "Systematic guide to linear and non-linear data structures with time complexity analyses and interview questions.", "Practice Platform", "https://www.geeksforgeeks.org/data-structures/", "Beginner", "50 hours"),
         # Professional
         ("Communication", "Google Technical Writing Courses", "Learn how to write clear, concise engineering documentation, design docs, and release notes.", "Free Online Course", "https://developers.google.com/tech-writing", "Beginner", "8 hours")
     ]
@@ -459,7 +475,7 @@ def seed_database():
             db.execute("""
                 INSERT INTO student_skills (user_id, skill_id, rating, proficiency_level, verified)
                 VALUES (?, ?, ?, ?, ?)
-            """, (student_id, sid, rating, prof, verified))
+            """, (student_id, sid, rating, prof, bool(verified)))
 
     # Pre-generate roadmap for demo student so initial load is instantly impressive!
     try:

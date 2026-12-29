@@ -26,6 +26,7 @@ export default function SkillAssessmentPage() {
   const [message, setMessage] = useState(null);
   const [activeCategory, setActiveCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [targetRoleSkillIds, setTargetRoleSkillIds] = useState(new Set());
   
   // Custom skill dialog state
   const [showAddCustom, setShowAddCustom] = useState(false);
@@ -51,10 +52,18 @@ export default function SkillAssessmentPage() {
     async function loadSkillsData() {
       try {
         setLoading(true);
-        const [masterRes, studentRes] = await Promise.all([
+        const [masterRes, studentRes, gapRes] = await Promise.all([
           api.getAllSkills(),
-          api.getMySkills()
+          api.getMySkills(),
+          api.getSkillGapAnalysis().catch(() => null)
         ]);
+
+        const roleIds = new Set(
+          (gapRes?.gaps_breakdown || [])
+            .map(g => g.skill_id)
+            .filter(Boolean)
+        );
+        setTargetRoleSkillIds(roleIds);
 
         const studentSkillMap = {};
         (studentRes.skills || []).forEach(ss => {
@@ -83,7 +92,7 @@ export default function SkillAssessmentPage() {
       }
     }
     loadSkillsData();
-  }, []);
+  }, [profile?.target_career_id, profile?.custom_role_id, profile?.is_custom_role]);
 
   const handleBranchChange = async (e) => {
     const newBranch = e.target.value;
@@ -190,7 +199,9 @@ export default function SkillAssessmentPage() {
   };
 
   const filteredSkills = skills.filter(s => {
-    const matchesCategory = activeCategory === 'All' || s.category === activeCategory;
+    const matchesCategory =
+      activeCategory === 'All' ||
+      (activeCategory === 'Target Role' ? targetRoleSkillIds.has(s.skill_id) : s.category === activeCategory);
     const matchesSearch = s.name.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCategory && matchesSearch;
   });
@@ -252,7 +263,7 @@ export default function SkillAssessmentPage() {
       <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
         {/* Category Filters */}
         <div className="flex items-center space-x-1 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
-          {['All', 'Technical', 'Professional'].map(cat => (
+          {['All', 'Target Role', 'Technical', 'Professional'].map(cat => (
             <button
               key={cat}
               onClick={() => setActiveCategory(cat)}
@@ -262,7 +273,7 @@ export default function SkillAssessmentPage() {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {cat} Skills
+              {cat === 'Target Role' ? `Target Role (${targetRoleSkillIds.size})` : `${cat} Skills`}
             </button>
           ))}
         </div>

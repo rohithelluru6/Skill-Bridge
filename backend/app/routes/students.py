@@ -9,7 +9,15 @@ router = APIRouter(prefix="/api/students", tags=["Students"])
 def get_student_profile(current_user: dict = Depends(get_current_user)):
     user_id = current_user["id"]
     profile = db.query_one("""
-        SELECT sp.*, cp.title as target_career_title, cp.icon_name as target_career_icon
+        SELECT sp.*,
+               CASE WHEN sp.is_custom_role = TRUE AND sp.custom_target_role IS NOT NULL
+                    THEN sp.custom_target_role
+                    ELSE cp.title
+               END as target_career_title,
+               CASE WHEN sp.is_custom_role = TRUE AND sp.custom_target_role IS NOT NULL
+                    THEN 'Sparkles'
+                    ELSE cp.icon_name
+               END as target_career_icon
         FROM student_profiles sp
         LEFT JOIN career_paths cp ON sp.target_career_id = cp.id
         WHERE sp.user_id = ?
@@ -17,6 +25,7 @@ def get_student_profile(current_user: dict = Depends(get_current_user)):
     
     if not profile:
         raise HTTPException(status_code=404, detail="Student profile not found.")
+    profile["is_custom_role"] = bool(profile.get("is_custom_role"))
         
     # Get skill statistics
     skills_count = db.query_one("SELECT COUNT(*) as count FROM student_skills WHERE user_id = ?", (user_id,))["count"]

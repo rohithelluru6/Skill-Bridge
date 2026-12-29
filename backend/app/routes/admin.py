@@ -12,7 +12,11 @@ def get_all_students(admin_user: dict = Depends(require_admin)):
     students = db.query("""
         SELECT u.id, u.email, u.full_name, u.created_at,
                sp.college_name, sp.degree, sp.branch, sp.current_academic_year, sp.graduation_year,
-               cp.title as target_career,
+               CASE WHEN sp.is_custom_role = TRUE AND sp.custom_target_role IS NOT NULL
+                    THEN sp.custom_target_role
+                    ELSE cp.title
+               END as target_career,
+               sp.is_custom_role,
                (SELECT COUNT(*) FROM student_skills ss WHERE ss.user_id = u.id) as skills_count,
                (SELECT overall_readiness_score FROM skill_gap_analyses sga WHERE sga.user_id = u.id ORDER BY sga.created_at DESC LIMIT 1) as readiness_score
         FROM users u
@@ -77,7 +81,7 @@ def create_skill(req: AdminSkillCreateRequest, admin_user: dict = Depends(requir
 def get_admin_analytics(admin_user: dict = Depends(require_admin)):
     """Returns platform health metrics and trends."""
     total_students = db.query_one("SELECT COUNT(*) as count FROM users WHERE role = 'student'")["count"]
-    total_careers = db.query_one("SELECT COUNT(*) as count FROM career_paths WHERE is_active = 1")["count"]
+    total_careers = db.query_one("SELECT COUNT(*) as count FROM career_paths WHERE is_active = TRUE")["count"]
     total_skills = db.query_one("SELECT COUNT(*) as count FROM skills")["count"]
     total_assessments = db.query_one("SELECT COUNT(*) as count FROM assessment_results")["count"]
     

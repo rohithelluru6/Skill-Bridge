@@ -1,0 +1,38 @@
+# Environment variables & secrets (NEVER commit real credentials!)
+.env
+.env.local
+.env.*.local
+backend/.env
+client/.env
+client/.env.local
+
+# Local SQLite database (production uses Neon PostgreSQL)
+backend/skillbridge.db
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Node / Vite
+node_modules/
+client/node_modules/
+client/dist/
+dist/
+dist-ssr/
+*.log
+npm-debug.log*
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -55,7 +55,7 @@ export default function GapAnalysisPage() {
 
   useEffect(() => {
     fetchGapAnalysis();
-  }, []);
+  }, [profile?.target_career_id, profile?.custom_role_id, profile?.is_custom_role]);
 
   const handleRefresh = async () => {
     setRecalculating(true);
@@ -109,10 +109,15 @@ export default function GapAnalysisPage() {
       {/* Header Banner */}
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-2">
-          <div className="inline-flex items-center space-x-2">
+          <div className="inline-flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
               Target: {gapData.career_title}
             </span>
+            {gapData.is_custom_role && (
+              <span className="px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 text-xs font-bold border border-purple-200">
+                Custom Role
+              </span>
+            )}
             <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200">
               ⚡ {gapData.ai_provider}
             </span>

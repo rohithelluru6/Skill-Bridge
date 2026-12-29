@@ -47,7 +47,7 @@ export default function ProgressPage() {
       }
     }
     loadProgress();
-  }, []);
+  }, [profile?.target_career_id, profile?.custom_role_id, profile?.is_custom_role]);
 
   if (loading) {
     return (
@@ -114,7 +114,9 @@ export default function ProgressPage() {
               style={{ width: `${progress?.readiness_score || 0}%` }}
             />
           </div>
-          <p className="text-[11px] text-slate-500">Benchmark against target career requirements</p>
+          <p className="text-[11px] text-slate-500">
+            Benchmark against <strong className="text-slate-700">{progress?.target_career_title || profile?.target_career_title || 'target career'}</strong> requirements
+          </p>
         </div>
 
         <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">

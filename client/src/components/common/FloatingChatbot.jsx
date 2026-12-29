@@ -11,6 +11,7 @@ import {
   Compass,
   ArrowRight
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 const KNOWLEDGE_BASE = [
   {
@@ -54,8 +55,8 @@ const KNOWLEDGE_BASE = [
     answer: "Skill Bridge supports technical skills (Python, Java, SQL, React, Machine Learning, Data Structures, Cloud Computing, etc.) and professional skills (Communication, Problem Solving, Teamwork, Leadership, Critical Thinking, Time Management)."
   },
   {
-    keywords: ['career goal', 'career selection', 'careers', 'target role', 'pathways'],
-    answer: "You can explore 9 top industry careers: Software Developer, AI/ML Engineer, Data Scientist, Full Stack Developer, Cloud Engineer, DevOps Engineer, Cybersecurity Analyst, Data Analyst, and UI/UX Designer. Selecting a career customizes your gap analysis."
+    keywords: ['career goal', 'career selection', 'careers', 'target role', 'custom role', 'pathways'],
+    answer: "You can choose from 9 predefined industry roles (Software Developer, AI/ML Engineer, Data Scientist, Full Stack Developer, Cloud Engineer, DevOps Engineer, Cybersecurity Analyst, Data Analyst, and UI/UX Designer) OR click 'Switch Target Role' → 'Custom Role' to enter any career role you want (such as AI Architect or Robotics Engineer). Skill Bridge dynamically generates required skills, gap analysis, roadmap, resources, and projects for your saved role."
   },
   {
     keywords: ['learning resources', 'resources', 'courses', 'documentation'],
@@ -75,8 +76,35 @@ const KNOWLEDGE_BASE = [
   }
 ];
 
-function getBotResponse(input) {
+function getBotResponse(input, profile = null, isAuthenticated = false) {
   const query = input.toLowerCase().trim();
+  const activeRole = profile?.target_career_title || profile?.custom_target_role;
+  const roleTypeLabel = profile?.is_custom_role ? 'custom target role' : 'target role';
+
+  // Personalized responses using the user's actual saved target role
+  if (
+    isAuthenticated &&
+    activeRole &&
+    (
+      query.includes('my role') ||
+      query.includes('my target') ||
+      query.includes('my career') ||
+      query.includes('my goal') ||
+      query.includes('current role') ||
+      query.includes('what am i targeting') ||
+      query.includes('which role')
+    )
+  ) {
+    return `Your current saved ${roleTypeLabel} is "${activeRole}". Your Student Dashboard, Skill Gap Analysis, 5-Phase Career Roadmap, Learning Resources, Project Blueprints, and Progress Tracker are all tailored to "${activeRole}". You can change it anytime by clicking "Switch target role" on your dashboard.`;
+  }
+
+  if (
+    isAuthenticated &&
+    activeRole &&
+    (query.includes('my roadmap') || query.includes('my gap') || query.includes('my skills') || query.includes('my projects'))
+  ) {
+    return `Your active ${roleTypeLabel} is "${activeRole}". Open the corresponding dashboard section (AI Gap Analysis, Career Roadmap, Learning Resources, or Project Blueprints) to explore AI-tailored recommendations specifically for "${activeRole}".`;
+  }
 
   // Find best match in knowledge base
   for (const item of KNOWLEDGE_BASE) {
@@ -115,6 +143,7 @@ function getBotResponse(input) {
 }
 
 export default function FloatingChatbot() {
+  const { profile, isAuthenticated } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState('');
   const [messages, setMessages] = useState([
@@ -155,7 +184,7 @@ export default function FloatingChatbot() {
 
     // Simulate natural AI thinking delay
     setTimeout(() => {
-      const botReplyText = getBotResponse(userMsg.text);
+      const botReplyText = getBotResponse(userMsg.text, profile, isAuthenticated);
       const botMsg = {
         sender: 'bot',
         text: botReplyText,

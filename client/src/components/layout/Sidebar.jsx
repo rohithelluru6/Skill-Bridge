@@ -88,10 +88,12 @@ export default function Sidebar({ isOpen, setIsOpen }) {
               <p className="text-xs text-slate-500 truncate">{profile?.branch || 'Engineering Branch'}</p>
             </div>
           </div>
-          {profile?.target_career_title && (
+          {(profile?.target_career_title || profile?.custom_target_role) && (
             <div className="mt-2.5 pt-2 border-t border-blue-100/80 flex items-center justify-between text-xs text-blue-800">
-              <span className="text-slate-500 font-medium">Target:</span>
-              <span className="font-semibold truncate ml-1">{profile.target_career_title}</span>
+              <span className="text-slate-500 font-medium">
+                {profile?.is_custom_role ? 'Custom:' : 'Target:'}
+              </span>
+              <span className="font-semibold truncate ml-1">{profile.target_career_title || profile.custom_target_role}</span>
             </div>
           )}
         </div>

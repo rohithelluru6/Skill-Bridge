@@ -25,10 +25,15 @@ export default function ProjectsPage() {
     async function loadProjects() {
       try {
         setLoading(true);
-        const careerId = profile?.target_career_id || 1;
-        const data = await api.getCareerDetails(careerId);
+        let data;
+        if (profile?.is_custom_role && profile?.custom_role_id) {
+          data = await api.getCurrentCustomRole();
+        } else {
+          const careerId = profile?.target_career_id || 1;
+          data = await api.getCareerDetails(careerId);
+        }
         setProjects(data.projects || []);
-        setCareerTitle(data.career?.title || 'Target Role');
+        setCareerTitle(data.career?.title || profile?.target_career_title || 'Target Role');
       } catch (err) {
         console.error('Failed to load projects:', err);
       } finally {
@@ -36,7 +41,7 @@ export default function ProjectsPage() {
       }
     }
     loadProjects();
-  }, [profile?.target_career_id]);
+  }, [profile?.target_career_id, profile?.custom_role_id, profile?.is_custom_role, profile?.target_career_title]);
 
   const tiers = ['All', 'Beginner', 'Intermediate', 'Advanced'];
 

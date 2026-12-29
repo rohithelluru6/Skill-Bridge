@@ -19,8 +19,10 @@ import {
 } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
+import { useAuth } from '../context/AuthContext';
 
 export default function LandingPage() {
+  const { isAuthenticated } = useAuth();
   const stats = [
     { label: 'Students Guided', value: '15,000+' },
     { label: 'Career Readiness Gain', value: '94%' },
@@ -161,13 +163,15 @@ export default function LandingPage() {
               </p>
 
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
-                <Link
-                  to="/register"
-                  className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 px-7 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold text-base shadow-lg shadow-blue-500/25 transition-all hover:shadow-xl hover:shadow-blue-500/35 hover:-translate-y-0.5"
-                >
-                  <span>Get Started Free</span>
-                  <ArrowRight size={18} />
-                </Link>
+                {!isAuthenticated && (
+                  <Link
+                    to="/register"
+                    className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 px-7 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold text-base shadow-lg shadow-blue-500/25 transition-all hover:shadow-xl hover:shadow-blue-500/35 hover:-translate-y-0.5"
+                  >
+                    <span>Get Started Free</span>
+                    <ArrowRight size={18} />
+                  </Link>
+                )}
 
                 <a
                   href="#careers"

@@ -84,7 +84,7 @@ def update_student_skills(req: BatchSkillsUpdateRequest, current_user: dict = De
         else:
             db.execute("""
                 INSERT INTO student_skills (user_id, skill_id, rating, proficiency_level, verified)
-                VALUES (?, ?, ?, ?, 0)
+                VALUES (?, ?, ?, ?, FALSE)
             """, (user_id, skill_id, item.rating, prof))
 
     # Log activity
@@ -177,13 +177,13 @@ def submit_skill_assessment(req: AssessmentSubmissionRequest, current_user: dict
     if existing_ss:
         db.execute("""
             UPDATE student_skills
-            SET rating = ?, proficiency_level = ?, verified = 1, updated_at = CURRENT_TIMESTAMP
+            SET rating = ?, proficiency_level = ?, verified = TRUE, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         """, (calculated_rating, prof, existing_ss["id"]))
     else:
         db.execute("""
             INSERT INTO student_skills (user_id, skill_id, rating, proficiency_level, verified)
-            VALUES (?, ?, ?, ?, 1)
+            VALUES (?, ?, ?, ?, TRUE)
         """, (user_id, skill_id, calculated_rating, prof))
 
     # Log progress record

@@ -188,9 +188,13 @@ The database includes 14 relational tables:
 - `GET /api/careers` - List all 9 engineering career paths
 - `GET /api/careers/{id}` - Comprehensive career specs, required skills & projects
 - `POST /api/careers/select-goal` - Select primary target career
+- `GET /api/careers/custom-role/current` - Fetch the authenticated student's active custom target role
+- `POST /api/careers/custom-role` - Validate, generate (AI/dynamic fallback), and save any custom target role
 - `POST /api/ai/skill-gap-analysis` - Compute numerical gaps, priority levels & AI strategic insights
 - `POST /api/ai/generate-roadmap` - Synthesize 5-phase personalized learning roadmap
 - `POST /api/ai/recommend-resources` - Recommend vetted resources for skill gaps
+- `POST /api/ai/search-resources` - Search learning resources (1 free search for guests, unlimited when logged in)
+- `GET /api/health` (and `/health`) - Live service & database connectivity health check
 
 ### Progress & Admin
 - `GET /api/progress` - Task completion rates, hours spent & audit feed
@@ -199,6 +203,53 @@ The database includes 14 relational tables:
 - `POST /api/admin/careers` - Create new industry career paths
 - `POST /api/admin/skills` - Add administrative skills
 - `GET /api/admin/analytics` - Platform health and popular career metrics
+
+---
+
+## 🌐 Production Deployment (Vercel + Render + Neon PostgreSQL)
+
+### Architecture
+- **Frontend:** Vercel (`client/` React + Vite + React Router SPA with `vercel.json` rewrites)
+- **Backend:** Render (`backend/` FastAPI + Uvicorn via `render.yaml`)
+- **Database:** Neon Serverless PostgreSQL (`DATABASE_URL` with automatic `sslmode=require`, schema auto-init & idempotent seeding)
+
+### 1. Set Up Neon PostgreSQL
+1. Create a free account at [https://neon.tech](https://neon.tech) and click **New Project** (name it `skill-bridge`).
+2. Copy the PostgreSQL connection string from the **Connection Details** panel (format: `postgresql://USER:PASSWORD@ep-xxx.aws.neon.tech/neondb?sslmode=require`).
+3. You do **not** need to run SQL manually—on startup, `init_db()` creates/migrates all tables (`schema.sql`) and `seed_database()` idempotently seeds master skills, careers, verified resources, projects, assessments, and demo accounts without deleting existing user records.
+
+### 2. Deploy Backend on Render
+1. Push your repository to GitHub (`.env`, `*.db`, and `node_modules` are ignored by `.gitignore`).
+2. Go to [https://dashboard.render.com](https://dashboard.render.com) → **New +** → **Web Service** (or **Blueprint** to auto-read `render.yaml`).
+3. Connect `https://github.com/rohithelluru6/Skill-Bridge` and configure:
+   - **Root Directory:** `backend`
+   - **Runtime:** `Python 3`
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - **Health Check Path:** `/api/health`
+4. Set environment variables in Render:
+   - `ENVIRONMENT=production`
+   - `REQUIRE_POSTGRES=true`
+   - `DATABASE_URL=<your Neon connection string>`
+   - `JWT_SECRET=<strong random string>`
+   - `ALLOWED_ORIGINS=https://your-app.vercel.app`
+   - `ALLOW_VERCEL_PREVIEWS=true`
+   - `AI_PROVIDER=gemini` *(or `openai`)*
+   - `GEMINI_API_KEY=<optional>`
+   - `OPENAI_API_KEY=<optional>`
+5. Deploy and verify `https://<your-render-service>.onrender.com/api/health` returns `{"status":"healthy","database_backend":"postgresql","database_connected":true,...}`.
+
+### 3. Deploy Frontend on Vercel
+1. Go to [https://vercel.com/new](https://vercel.com/new) and import `https://github.com/rohithelluru6/Skill-Bridge`.
+2. Configure:
+   - **Framework Preset:** `Vite`
+   - **Root Directory:** `client`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+3. Add environment variable:
+   - `VITE_API_URL=https://<your-render-service>.onrender.com` *(no trailing slash)*
+4. Deploy. `client/vercel.json` handles SPA rewrites so refreshing any route (`/dashboard`, `/dashboard/roadmap`, `/resources`, etc.) never returns 404.
+5. Copy your final Vercel URL (e.g., `https://skill-bridge-xxx.vercel.app`) and add it to `ALLOWED_ORIGINS` on Render if using a custom domain.
 
 ---
 

@@ -118,7 +118,22 @@ def reset_password(req: ResetPasswordRequest):
 
 @router.get("/me")
 def get_current_user_info(current_user: dict = Depends(get_current_user)):
-    profile = db.query_one("SELECT * FROM student_profiles WHERE user_id = ?", (current_user["id"],))
+    profile = db.query_one("""
+        SELECT sp.*,
+               CASE WHEN sp.is_custom_role = TRUE AND sp.custom_target_role IS NOT NULL
+                    THEN sp.custom_target_role
+                    ELSE cp.title
+               END as target_career_title,
+               CASE WHEN sp.is_custom_role = TRUE AND sp.custom_target_role IS NOT NULL
+                    THEN 'Sparkles'
+                    ELSE cp.icon_name
+               END as target_career_icon
+        FROM student_profiles sp
+        LEFT JOIN career_paths cp ON sp.target_career_id = cp.id
+        WHERE sp.user_id = ?
+    """, (current_user["id"],))
+    if profile:
+        profile["is_custom_role"] = bool(profile.get("is_custom_role"))
     return {
         "user": current_user,
         "profile": profile

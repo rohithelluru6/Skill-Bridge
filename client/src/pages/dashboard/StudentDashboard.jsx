@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Compass,
@@ -15,7 +15,8 @@ import {
   ChevronRight,
   Target,
   Brain,
-  Code2
+  Code2,
+  X
 } from 'lucide-react';
 import {
   Radar,
@@ -35,6 +36,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import PriorityBadge from '../../components/common/PriorityBadge';
 import SkillRatingBar from '../../components/common/SkillRatingBar';
+import TargetRoleModal from '../../components/common/TargetRoleModal';
 
 export default function StudentDashboard() {
   const { user, profile } = useAuth();
@@ -43,32 +45,53 @@ export default function StudentDashboard() {
   const [gapData, setGapData] = useState(null);
   const [resources, setResources] = useState([]);
   const [error, setError] = useState(null);
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [successToast, setSuccessToast] = useState(null);
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      // Fetch progress and gap analysis concurrently
+      const [progressRes, gapRes, resRes] = await Promise.all([
+        api.getProgress().catch(() => null),
+        api.getSkillGapAnalysis().catch(() => null),
+        api.recommendResources().catch(() => null),
+      ]);
+
+      setProgressData(progressRes);
+      setGapData(gapRes);
+      setResources(resRes?.resources?.slice(0, 4) || []);
+    } catch (err) {
+      console.error('Error loading student dashboard:', err);
+      setError('Failed to load some dashboard metrics.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function loadDashboard() {
-      try {
-        setLoading(true);
-        setError(null);
-
-        // Fetch progress and gap analysis concurrently
-        const [progressRes, gapRes, resRes] = await Promise.all([
-          api.getProgress().catch(() => null),
-          api.getSkillGapAnalysis().catch(() => null),
-          api.recommendResources().catch(() => null),
-        ]);
-
-        setProgressData(progressRes);
-        setGapData(gapRes);
-        setResources(resRes?.resources?.slice(0, 4) || []);
-      } catch (err) {
-        console.error('Error loading student dashboard:', err);
-        setError('Failed to load some dashboard metrics.');
-      } finally {
-        setLoading(false);
-      }
-    }
     loadDashboard();
-  }, []);
+  }, [loadDashboard, profile?.target_career_id, profile?.custom_role_id, profile?.custom_target_role, profile?.is_custom_role]);
+
+  const activeTargetRoleTitle =
+    profile?.target_career_title ||
+    profile?.custom_target_role ||
+    gapData?.career_title ||
+    'AI/ML Engineer';
+
+  const handleRoleSaved = async (res) => {
+    if (res?.gap_analysis) setGapData(res.gap_analysis);
+    const providerNote = res?.is_custom_role
+      ? res?.is_live_ai
+        ? ` Generated with ${res.ai_provider}.`
+        : ' Generated with dynamic fallback engine (add GEMINI_API_KEY or OPENAI_API_KEY for live LLM).'
+      : '';
+    setSuccessToast(`Target role updated to "${res?.target_career_title || activeTargetRoleTitle}"!${providerNote}`);
+    await loadDashboard();
+    setTimeout(() => setSuccessToast(null), 6000);
+  };
 
   // Format radar chart data from gaps breakdown
   const radarData = (gapData?.gaps_breakdown || []).slice(0, 6).map(g => ({
@@ -86,6 +109,30 @@ export default function StudentDashboard() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
+      {/* Switch Target Role Modal */}
+      <TargetRoleModal
+        isOpen={roleModalOpen}
+        onClose={() => setRoleModalOpen(false)}
+        onSaved={handleRoleSaved}
+      />
+
+      {/* Success Toast */}
+      {successToast && (
+        <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between gap-3 animate-in fade-in">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{successToast}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessToast(null)}
+            className="text-emerald-600 hover:text-emerald-900 dark:hover:text-white cursor-pointer"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
       {/* Welcome Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-700 to-purple-800 text-white p-6 sm:p-8 shadow-xl">
         <div className="absolute -right-12 -top-12 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
@@ -99,7 +146,7 @@ export default function StudentDashboard() {
               Welcome back, {user?.full_name?.split(' ')[0] || 'Student'}! 👋
             </h1>
             <p className="text-sm text-blue-100 leading-relaxed">
-              Targeting <strong className="text-white underline decoration-blue-300">{profile?.target_career_title || 'AI/ML Engineer'}</strong> from <span className="font-medium text-white">{profile?.college_name || 'Engineering College'}</span> ({profile?.branch || 'Engineering'}). Your personalized learning roadmap is active.
+              Targeting <strong className="text-white underline decoration-blue-300">{activeTargetRoleTitle}</strong> from <span className="font-medium text-white">{profile?.college_name || 'Engineering College'}</span> ({profile?.branch || 'Engineering'}). Your personalized learning roadmap is active.
             </p>
           </div>
 
@@ -149,19 +196,30 @@ export default function StudentDashboard() {
         {/* Metric 2: Target Career */}
         <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs hover:shadow-md transition-all">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Target Role</span>
+            <div className="flex items-center space-x-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Target Role</span>
+              {profile?.is_custom_role && (
+                <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[9px] font-bold uppercase tracking-wider">
+                  Custom
+                </span>
+              )}
+            </div>
             <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
               <Compass size={18} />
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-lg font-bold text-slate-900 truncate">
-              {profile?.target_career_title || gapData?.career_title || 'AI/ML Engineer'}
+            <div className="text-lg font-bold text-slate-900 truncate" title={activeTargetRoleTitle}>
+              {activeTargetRoleTitle}
             </div>
-            <Link to="/dashboard/careers" className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center space-x-1 mt-1">
+            <button
+              type="button"
+              onClick={() => setRoleModalOpen(true)}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center space-x-1 mt-1 cursor-pointer"
+            >
               <span>Switch target role</span>
               <ChevronRight size={13} />
-            </Link>
+            </button>
           </div>
         </div>
 
@@ -219,7 +277,7 @@ export default function StudentDashboard() {
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Current Skills vs. Industry Target</h3>
-                <p className="text-xs text-slate-500">Radar visualization for {gapData?.career_title || 'Role'}</p>
+                <p className="text-xs text-slate-500">Radar visualization for {gapData?.career_title || activeTargetRoleTitle}</p>
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
                 Scale 0 to 5.0

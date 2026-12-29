@@ -10,9 +10,35 @@ router = APIRouter(prefix="/api/progress", tags=["Progress & Analytics"])
 def get_student_progress(current_user: dict = Depends(get_current_user)):
     """Computes comprehensive learning progress and historical metrics."""
     user_id = current_user["id"]
+
+    profile = db.query_one("""
+        SELECT sp.target_career_id, sp.custom_role_id, sp.custom_target_role, sp.is_custom_role,
+               cp.title as predefined_title
+        FROM student_profiles sp
+        LEFT JOIN career_paths cp ON sp.target_career_id = cp.id
+        WHERE sp.user_id = ?
+    """, (user_id,))
+    is_custom = bool(profile and profile.get("is_custom_role") and profile.get("custom_role_id"))
+    custom_role_id = profile.get("custom_role_id") if is_custom else None
+    target_career_id = profile.get("target_career_id") if (profile and not is_custom) else None
+    target_career_title = (
+        profile.get("custom_target_role") if is_custom else (profile.get("predefined_title") if profile else None)
+    )
     
-    # Active roadmap tasks
-    active_roadmap = db.query_one("SELECT * FROM roadmaps WHERE user_id = ? AND is_active = 1", (user_id,))
+    # Active roadmap matching the user's current target role
+    if is_custom and custom_role_id:
+        active_roadmap = db.query_one(
+            "SELECT * FROM roadmaps WHERE user_id = ? AND custom_role_id = ? AND is_active = TRUE",
+            (user_id, custom_role_id),
+        )
+    elif target_career_id:
+        active_roadmap = db.query_one(
+            "SELECT * FROM roadmaps WHERE user_id = ? AND career_id = ? AND (custom_role_id IS NULL) AND is_active = TRUE",
+            (user_id, target_career_id),
+        )
+    else:
+        active_roadmap = db.query_one("SELECT * FROM roadmaps WHERE user_id = ? AND is_active = TRUE", (user_id,))
+
     total_tasks = 0
     completed_tasks = 0
     tasks_list = []
@@ -46,14 +72,31 @@ def get_student_progress(current_user: dict = Depends(get_current_user)):
         ORDER BY ss.rating DESC
     """, (user_id,))
 
-    # Career readiness score from latest gap analysis
-    latest_gap = db.query_one("""
-        SELECT overall_readiness_score, career_id, summary, created_at
-        FROM skill_gap_analyses
-        WHERE user_id = ?
-        ORDER BY created_at DESC
-        LIMIT 1
-    """, (user_id,))
+    # Career readiness score from latest gap analysis matching current target role
+    if is_custom and custom_role_id:
+        latest_gap = db.query_one("""
+            SELECT overall_readiness_score, career_id, custom_role_id, custom_role_title, summary, created_at
+            FROM skill_gap_analyses
+            WHERE user_id = ? AND custom_role_id = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+        """, (user_id, custom_role_id))
+    elif target_career_id:
+        latest_gap = db.query_one("""
+            SELECT overall_readiness_score, career_id, custom_role_id, custom_role_title, summary, created_at
+            FROM skill_gap_analyses
+            WHERE user_id = ? AND career_id = ? AND (custom_role_id IS NULL)
+            ORDER BY created_at DESC
+            LIMIT 1
+        """, (user_id, target_career_id))
+    else:
+        latest_gap = db.query_one("""
+            SELECT overall_readiness_score, career_id, custom_role_id, custom_role_title, summary, created_at
+            FROM skill_gap_analyses
+            WHERE user_id = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+        """, (user_id,))
     
     readiness_score = float(latest_gap["overall_readiness_score"]) if latest_gap else 0.0
 
@@ -70,6 +113,8 @@ def get_student_progress(current_user: dict = Depends(get_current_user)):
         "completion_rate": completion_rate,
         "total_tasks": total_tasks,
         "completed_tasks": completed_tasks,
+        "target_career_title": target_career_title,
+        "is_custom_role": is_custom,
         "active_roadmap": active_roadmap,
         "recent_activities": activities,
         "skills_summary": skills,
@@ -91,8 +136,8 @@ def toggle_roadmap_task(task_id: int, current_user: dict = Depends(get_current_u
     if not task:
         raise HTTPException(status_code=404, detail="Roadmap task not found or unauthorized.")
         
-    new_status = 0 if task["is_completed"] else 1
-    completed_time = "CURRENT_TIMESTAMP" if new_status == 1 else "NULL"
+    new_status = False if task["is_completed"] else True
+    completed_time = "CURRENT_TIMESTAMP" if new_status else "NULL"
     
     db.execute(f"""
         UPDATE roadmap_tasks
@@ -101,7 +146,7 @@ def toggle_roadmap_task(task_id: int, current_user: dict = Depends(get_current_u
     """, (new_status, task_id))
     
     # Log progress record
-    action_desc = f"Completed task: {task['title']}" if new_status == 1 else f"Unchecked task: {task['title']}"
+    action_desc = f"Completed task: {task['title']}" if new_status else f"Unchecked task: {task['title']}"
     db.execute("""
         INSERT INTO progress_records (user_id, action_type, description)
         VALUES (?, 'TASK_TOGGLED', ?)
@@ -109,6 +154,6 @@ def toggle_roadmap_task(task_id: int, current_user: dict = Depends(get_current_u
     
     return {
         "task_id": task_id,
-        "is_completed": bool(new_status),
+        "is_completed": new_status,
         "message": action_desc
     }

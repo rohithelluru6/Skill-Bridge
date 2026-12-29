@@ -14,52 +14,66 @@ from app.services.resource_search_service import search_learning_resources_ai
 
 router = APIRouter(prefix="/api/ai", tags=["AI & Recommendations"])
 
+def _resolve_active_role(user_id: int, career_id: Optional[int] = None, custom_role_id: Optional[int] = None):
+    """Returns (career_id, custom_role_id, hours_per_week) for the user's requested or saved target role."""
+    profile = db.query_one(
+        "SELECT target_career_id, custom_role_id, is_custom_role, available_hours_per_week FROM student_profiles WHERE user_id = ?",
+        (user_id,),
+    )
+    hours = (profile.get("available_hours_per_week") if profile else 15) or 15
+
+    if custom_role_id:
+        return None, custom_role_id, hours
+    if career_id:
+        return career_id, None, hours
+
+    if profile and profile.get("is_custom_role") and profile.get("custom_role_id"):
+        return None, profile["custom_role_id"], hours
+    if profile and profile.get("target_career_id"):
+        return profile["target_career_id"], None, hours
+
+    first_career = db.query_one("SELECT id FROM career_paths ORDER BY id ASC LIMIT 1")
+    if first_career:
+        return first_career["id"], None, hours
+    return None, None, hours
+
+
 @router.post("/skill-gap-analysis")
 async def get_skill_gap_analysis(req: GapAnalysisRequest, current_user: dict = Depends(get_current_user)):
-    """Computes AI-assisted skill gap analysis comparing student's abilities to industry demands."""
+    """Computes AI-assisted skill gap analysis for the user's predefined or custom target role."""
     user_id = current_user["id"]
-    career_id = req.career_id
-    
-    # If career_id not provided, look up student's target career
-    if not career_id:
-        profile = db.query_one("SELECT target_career_id FROM student_profiles WHERE user_id = ?", (user_id,))
-        if profile and profile.get("target_career_id"):
-            career_id = profile["target_career_id"]
-        else:
-            # Default to first available career
-            first_career = db.query_one("SELECT id FROM career_paths ORDER BY id ASC LIMIT 1")
-            if first_career:
-                career_id = first_career["id"]
-            else:
-                raise HTTPException(status_code=400, detail="No career paths available in database.")
-                
-    result = await analyze_skill_gap_ai(user_id, career_id)
+    career_id, custom_role_id, _ = _resolve_active_role(user_id, req.career_id, req.custom_role_id)
+
+    if not career_id and not custom_role_id:
+        raise HTTPException(status_code=400, detail="No target career role available.")
+
+    result = await analyze_skill_gap_ai(user_id, career_id=career_id, custom_role_id=custom_role_id)
     return result
 
 @router.post("/generate-roadmap")
 async def generate_career_roadmap(req: RoadmapGenerateRequest, current_user: dict = Depends(get_current_user)):
-    """Generates an actionable 5-phase personalized learning roadmap."""
+    """Generates an actionable 5-phase personalized learning roadmap for predefined or custom roles."""
     user_id = current_user["id"]
-    career_id = req.career_id
-    
-    profile = db.query_one("SELECT target_career_id, available_hours_per_week FROM student_profiles WHERE user_id = ?", (user_id,))
-    if not career_id:
-        if profile and profile.get("target_career_id"):
-            career_id = profile["target_career_id"]
-        else:
-            first_career = db.query_one("SELECT id FROM career_paths ORDER BY id ASC LIMIT 1")
-            career_id = first_career["id"] if first_career else 1
+    career_id, custom_role_id, profile_hours = _resolve_active_role(user_id, req.career_id, req.custom_role_id)
+    hours = req.available_hours_per_week or profile_hours or 15
 
-    hours = req.available_hours_per_week or (profile.get("available_hours_per_week") if profile else 15) or 15
+    if not career_id and not custom_role_id:
+        raise HTTPException(status_code=400, detail="No target career role available.")
 
-    # Check if active roadmap already exists and user did not request force_regenerate
+    # Check if active roadmap already exists for THIS role and user did not request force_regenerate
     if not req.force_regenerate:
-        existing = db.query_one("SELECT * FROM roadmaps WHERE user_id = ? AND career_id = ? AND is_active = 1", (user_id, career_id))
+        if custom_role_id:
+            existing = db.query_one(
+                "SELECT * FROM roadmaps WHERE user_id = ? AND custom_role_id = ? AND is_active = TRUE",
+                (user_id, custom_role_id),
+            )
+        else:
+            existing = db.query_one(
+                "SELECT * FROM roadmaps WHERE user_id = ? AND career_id = ? AND (custom_role_id IS NULL) AND is_active = TRUE",
+                (user_id, career_id),
+            )
         if existing:
-            # Fetch tasks
             tasks = db.query("SELECT * FROM roadmap_tasks WHERE roadmap_id = ? ORDER BY phase_number ASC, order_index ASC", (existing["id"],))
-            
-            # Group into phases
             phases_map = {}
             for t in tasks:
                 p_num = t["phase_number"]
@@ -70,16 +84,28 @@ async def generate_career_roadmap(req: RoadmapGenerateRequest, current_user: dic
                         "tasks": []
                     }
                 phases_map[p_num]["tasks"].append(t)
-                
+
             completed = sum(1 for t in tasks if t["is_completed"])
             total = len(tasks)
             pct = round((completed / total * 100), 1) if total > 0 else 0.0
 
-            career = db.query_one("SELECT title FROM career_paths WHERE id = ?", (career_id,))
+            if custom_role_id:
+                c_row = db.query_one("SELECT role_title, ai_provider, ai_generated FROM user_custom_roles WHERE id = ?", (custom_role_id,))
+                role_title = c_row["role_title"] if c_row else (existing.get("custom_role_title") or "Custom Role")
+                ai_provider = c_row.get("ai_provider") if c_row else None
+                is_live_ai = bool(c_row and c_row.get("ai_generated"))
+            else:
+                career = db.query_one("SELECT title FROM career_paths WHERE id = ?", (career_id,))
+                role_title = career["title"] if career else "Career Path"
+                ai_provider = "Built-in Rule-Based Engine (Demo Mode)" if not existing.get("ai_generated") else "Live AI LLM Engine"
+                is_live_ai = bool(existing.get("ai_generated"))
+
             return {
                 "roadmap_id": existing["id"],
                 "career_id": career_id,
-                "career_title": career["title"] if career else "Career Path",
+                "custom_role_id": custom_role_id,
+                "is_custom_role": bool(custom_role_id),
+                "career_title": role_title,
                 "title": existing["title"],
                 "overview": existing["overview"],
                 "estimated_duration_weeks": existing["estimated_duration_weeks"],
@@ -87,52 +113,124 @@ async def generate_career_roadmap(req: RoadmapGenerateRequest, current_user: dic
                 "total_tasks": total,
                 "completed_tasks": completed,
                 "progress_percentage": pct,
+                "ai_provider": ai_provider,
+                "is_live_ai": is_live_ai,
                 "is_cached": True
             }
 
-    # Generate fresh
-    roadmap = await generate_career_roadmap_ai(user_id, career_id, hours)
+    roadmap = await generate_career_roadmap_ai(
+        user_id,
+        career_id=career_id,
+        available_hours=hours,
+        custom_role_id=custom_role_id,
+    )
     return roadmap
 
 @router.post("/recommend-resources")
 def recommend_resources(req: ResourceRecommendRequest, current_user: dict = Depends(get_current_user)):
-    """Recommends vetted learning materials for missing or gap skills."""
+    """Recommends vetted learning materials for curriculum skills and custom target roles."""
     user_id = current_user["id"]
     skill_ids = req.skill_ids
-    
-    if not skill_ids:
-        # Pull student's lowest rated skills or career gaps
-        career_id = req.career_id
-        if not career_id:
-            profile = db.query_one("SELECT target_career_id FROM student_profiles WHERE user_id = ?", (user_id,))
-            career_id = profile.get("target_career_id") if profile else None
-            
-        if career_id:
-            gap_skills = db.query("""
-                SELECT crs.skill_id
-                FROM career_required_skills crs
-                LEFT JOIN student_skills ss ON crs.skill_id = ss.skill_id AND ss.user_id = ?
-                WHERE crs.career_id = ? AND (ss.rating IS NULL OR ss.rating < crs.required_level)
-                ORDER BY crs.required_level DESC
-                LIMIT 5
-            """, (user_id, career_id))
-            skill_ids = [row["skill_id"] for row in gap_skills]
-            
-    if not skill_ids:
-        # Fallback to high priority skills in catalog
-        top_skills = db.query("SELECT id FROM skills LIMIT 5")
-        skill_ids = [s["id"] for s in top_skills]
-        
-    placeholders = ','.join('?' for _ in skill_ids)
-    resources = db.query(f"""
-        SELECT lr.*, s.name as skill_name, s.category as skill_category
-        FROM learning_resources lr
-        JOIN skills s ON lr.skill_id = s.id
-        WHERE lr.skill_id IN ({placeholders})
-        ORDER BY lr.difficulty ASC, s.name ASC
-    """, tuple(skill_ids))
-    
-    return {"resources": resources, "evaluated_skills_count": len(skill_ids)}
+    career_id, custom_role_id, _ = _resolve_active_role(user_id, req.career_id, req.custom_role_id)
+
+    # Identify target career gap skill IDs
+    gap_skill_ids = []
+    custom_resources = []
+
+    if custom_role_id:
+        custom_row = db.query_one(
+            "SELECT * FROM user_custom_roles WHERE id = ? AND user_id = ?",
+            (custom_role_id, user_id),
+        )
+        if custom_row:
+            req_skills = (
+                json.loads(custom_row["required_skills"])
+                if isinstance(custom_row.get("required_skills"), str)
+                else (custom_row.get("required_skills") or [])
+            )
+            custom_res_raw = (
+                json.loads(custom_row["resources"])
+                if isinstance(custom_row.get("resources"), str)
+                else (custom_row.get("resources") or [])
+            )
+            student_rows = db.query(
+                "SELECT skill_id, rating FROM student_skills WHERE user_id = ?",
+                (user_id,),
+            )
+            rating_map = {r["skill_id"]: float(r["rating"]) for r in student_rows}
+            for s in req_skills:
+                sid = s.get("skill_id")
+                req_lvl = float(s.get("required_level", 4.0))
+                if sid and rating_map.get(sid, 0.0) < req_lvl:
+                    gap_skill_ids.append(sid)
+            for idx, r in enumerate(custom_res_raw, start=1):
+                custom_resources.append({
+                    "id": r.get("id") or f"custom-{custom_role_id}-{idx}",
+                    "skill_id": r.get("skill_id"),
+                    "skill_name": r.get("skill_name") or custom_row["role_title"],
+                    "skill_category": r.get("skill_category") or "Technical",
+                    "title": r.get("title"),
+                    "description": r.get("description"),
+                    "resource_type": r.get("resource_type") or "Free Online Course",
+                    "url": r.get("url"),
+                    "difficulty": r.get("difficulty") or "Intermediate",
+                    "estimated_duration": r.get("estimated_duration") or "Self-paced",
+                    "platform": r.get("platform"),
+                    "why_recommended": r.get("why_recommended"),
+                    "is_verified": 1,
+                    "is_gap_skill": True,
+                    "is_custom_role_resource": True,
+                })
+    elif career_id:
+        gap_skills = db.query("""
+            SELECT crs.skill_id
+            FROM career_required_skills crs
+            LEFT JOIN student_skills ss ON crs.skill_id = ss.skill_id AND ss.user_id = ?
+            WHERE crs.career_id = ? AND (ss.rating IS NULL OR ss.rating < crs.required_level)
+            ORDER BY crs.required_level DESC
+        """, (user_id, career_id))
+        gap_skill_ids = [row["skill_id"] for row in gap_skills]
+
+    # Fetch catalog resources
+    if skill_ids:
+        placeholders = ','.join('?' for _ in skill_ids)
+        catalog_resources = db.query(f"""
+            SELECT lr.*, s.name as skill_name, s.category as skill_category
+            FROM learning_resources lr
+            JOIN skills s ON lr.skill_id = s.id
+            WHERE lr.skill_id IN ({placeholders})
+            ORDER BY lr.difficulty ASC, s.name ASC
+        """, tuple(skill_ids))
+    else:
+        catalog_resources = db.query("""
+            SELECT lr.*, s.name as skill_name, s.category as skill_category
+            FROM learning_resources lr
+            JOIN skills s ON lr.skill_id = s.id
+            ORDER BY s.name ASC, lr.difficulty ASC
+        """)
+
+    for r in catalog_resources:
+        r["is_gap_skill"] = r["skill_id"] in gap_skill_ids
+
+    catalog_resources.sort(key=lambda x: (not x.get("is_gap_skill", False), x.get("skill_name", ""), x.get("difficulty", "")))
+
+    # Deduplicate by URL when merging custom role resources first
+    seen_urls = set()
+    merged = []
+    for r in custom_resources + catalog_resources:
+        u = (r.get("url") or "").strip().lower()
+        if u and u in seen_urls:
+            continue
+        if u:
+            seen_urls.add(u)
+        merged.append(r)
+
+    return {
+        "resources": merged,
+        "evaluated_skills_count": len(merged),
+        "gap_skills_count": len(gap_skill_ids),
+        "is_custom_role": bool(custom_role_id),
+    }
 
 
 @router.get("/search-resources/status")

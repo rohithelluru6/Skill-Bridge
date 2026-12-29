@@ -5,12 +5,12 @@ import httpx
 from typing import Dict, Any, List, Optional
 from app.config import settings
 from app.database import db
-from app.services.gap_analysis import calculate_skill_gap
+from app.services.gap_analysis import calculate_skill_gap, calculate_custom_role_gap
 from app.services.roadmap_engine import generate_rule_based_roadmap
 
 logger = logging.getLogger("skillbridge.ai")
 
-async def call_gemini_api(prompt: str) -> Optional[str]:
+async def call_gemini_api(prompt: str, timeout: float = 20.0, max_tokens: int = 2048) -> Optional[str]:
     """Invokes Google Gemini API if GEMINI_API_KEY is present."""
     if not settings.GEMINI_API_KEY:
         return None
@@ -21,11 +21,11 @@ async def call_gemini_api(prompt: str) -> Optional[str]:
         }],
         "generationConfig": {
             "temperature": 0.3,
-            "maxOutputTokens": 2048
+            "maxOutputTokens": max_tokens
         }
     }
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, json=payload)
             if response.status_code == 200:
                 data = response.json()
@@ -38,7 +38,7 @@ async def call_gemini_api(prompt: str) -> Optional[str]:
         logger.warning(f"Gemini API invocation failed: {e}")
         return None
 
-async def call_openai_api(prompt: str) -> Optional[str]:
+async def call_openai_api(prompt: str, timeout: float = 20.0) -> Optional[str]:
     """Invokes OpenAI API if OPENAI_API_KEY is present."""
     if not settings.OPENAI_API_KEY:
         return None
@@ -57,7 +57,7 @@ async def call_openai_api(prompt: str) -> Optional[str]:
         "response_format": {"type": "json_object"}
     }
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, json=payload, headers=headers)
             if response.status_code == 200:
                 data = response.json()
@@ -69,13 +69,21 @@ async def call_openai_api(prompt: str) -> Optional[str]:
         logger.warning(f"OpenAI API call failed: {e}")
         return None
 
-async def analyze_skill_gap_ai(user_id: int, career_id: int) -> Dict[str, Any]:
+async def analyze_skill_gap_ai(
+    user_id: int,
+    career_id: Optional[int] = None,
+    custom_role_id: Optional[int] = None,
+) -> Dict[str, Any]:
     """
-    Combines deterministic gap calculations with AI-enhanced narrative insights.
+    Combines deterministic gap calculations with AI-enhanced narrative insights
+    for either a predefined career path or a user's saved custom target role.
     Falls back smoothly to our deterministic engine when external API keys are unset.
     """
     # 1. Compute deterministic base gaps
-    gap_result = calculate_skill_gap(user_id, career_id)
+    if custom_role_id:
+        gap_result = calculate_custom_role_gap(user_id, custom_role_id)
+    else:
+        gap_result = calculate_skill_gap(user_id, career_id)
     
     # 2. Check if LLM API is available
     has_api_key = bool(settings.GEMINI_API_KEY or settings.OPENAI_API_KEY)
@@ -148,19 +156,104 @@ Provide an inspiring, highly practical analysis in JSON format with keys:
     
     return gap_result
 
-async def generate_career_roadmap_ai(user_id: int, career_id: int, available_hours: int = 15) -> Dict[str, Any]:
+async def generate_career_roadmap_ai(
+    user_id: int,
+    career_id: Optional[int] = None,
+    available_hours: int = 15,
+    custom_role_id: Optional[int] = None,
+) -> Dict[str, Any]:
     """
     Generates a personalized, structured 5-phase career roadmap.
-    Persists tasks to the database so the student can check them off.
+    Uses live LLM when API keys are configured (falling back cleanly to the
+    rule-based expert engine). Persists tasks to the database so the student
+    can check them off across refreshes.
     """
     # 1. Compute gap base
-    gap_data = await analyze_skill_gap_ai(user_id, career_id)
-    
-    # 2. Build structured roadmap
-    roadmap_data = generate_rule_based_roadmap(user_id, career_id, available_hours, gap_data)
+    gap_data = await analyze_skill_gap_ai(user_id, career_id=career_id, custom_role_id=custom_role_id)
+
+    custom_phases = None
+    ai_roadmap_generated = False
+
+    if settings.GEMINI_API_KEY or settings.OPENAI_API_KEY:
+        profile = db.query_one(
+            "SELECT branch, current_academic_year, degree FROM student_profiles WHERE user_id = ?",
+            (user_id,),
+        )
+        branch = profile.get("branch") if profile else "Engineering"
+        year = profile.get("current_academic_year") if profile else "Undergraduate"
+        role_title = gap_data.get("career_title", "Target Role")
+        missing = [
+            f"{g['skill_name']} (current {g['current_rating']}/5, target {g['required_level']}/5, {g['priority']})"
+            for g in gap_data.get("gaps_breakdown", [])
+            if g.get("gap", 0) > 0
+        ]
+        prompt = f"""
+Create a personalized 5-phase learning roadmap (4 tasks per phase, 20 tasks total) for a {year} {branch} student targeting "{role_title}".
+Available study time: {available_hours} hours/week.
+Skill gaps: {json.dumps(missing)}
+
+Return ONLY valid JSON:
+{{
+  "phases": [
+    {{
+      "phase_number": 1,
+      "phase_title": "Phase 1: ...",
+      "description": "Short 1-sentence phase goal",
+      "duration_weeks": 4,
+      "tasks": [
+        {{
+          "title": "Specific actionable task title",
+          "description": "1-2 sentences explaining how to execute it",
+          "week_number": 1,
+          "estimated_hours": {available_hours}
+        }}
+      ]
+    }}
+  ]
+}}
+"""
+        raw_text = None
+        if settings.AI_PROVIDER == "openai" and settings.OPENAI_API_KEY:
+            raw_text = await call_openai_api(prompt, timeout=25.0)
+        elif settings.GEMINI_API_KEY:
+            raw_text = await call_gemini_api(prompt, timeout=25.0, max_tokens=3072)
+        if not raw_text and settings.OPENAI_API_KEY:
+            raw_text = await call_openai_api(prompt, timeout=25.0)
+
+        if raw_text:
+            try:
+                clean = raw_text.strip()
+                if clean.startswith("```json"):
+                    clean = clean[7:]
+                elif clean.startswith("```"):
+                    clean = clean[3:]
+                if clean.endswith("```"):
+                    clean = clean[:-3]
+                parsed = json.loads(clean.strip())
+                phases_candidate = parsed.get("phases") if isinstance(parsed, dict) else None
+                if (
+                    isinstance(phases_candidate, list)
+                    and len(phases_candidate) >= 3
+                    and all(isinstance(p, dict) and p.get("tasks") for p in phases_candidate)
+                ):
+                    custom_phases = phases_candidate
+                    ai_roadmap_generated = True
+            except Exception as parse_err:
+                logger.warning(f"Failed to parse AI roadmap JSON: {parse_err}")
+
+    # 2. Build & persist structured roadmap
+    roadmap_data = generate_rule_based_roadmap(
+        user_id=user_id,
+        career_id=career_id,
+        available_hours=available_hours,
+        gap_data=gap_data,
+        custom_role_id=custom_role_id,
+        custom_phases=custom_phases,
+        ai_generated=ai_roadmap_generated,
+    )
     
     roadmap_data["ai_insights"] = gap_data.get("ai_insights")
     roadmap_data["ai_provider"] = gap_data.get("ai_provider")
-    roadmap_data["is_live_ai"] = gap_data.get("is_live_ai")
+    roadmap_data["is_live_ai"] = bool(gap_data.get("is_live_ai") or ai_roadmap_generated)
     
     return roadmap_data

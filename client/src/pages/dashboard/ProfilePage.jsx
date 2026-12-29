@@ -10,10 +10,13 @@ import {
   Save,
   CheckCircle2,
   AlertCircle,
-  Loader2
+  Loader2,
+  Compass,
+  Sparkles
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import TargetRoleModal from '../../components/common/TargetRoleModal';
 
 export default function ProfilePage() {
   const { user, profile, refreshProfile } = useAuth();
@@ -32,6 +35,7 @@ export default function ProfilePage() {
 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
 
   useEffect(() => {
     if (profile) {
@@ -89,6 +93,15 @@ export default function ProfilePage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in duration-300">
+      <TargetRoleModal
+        isOpen={roleModalOpen}
+        onClose={() => setRoleModalOpen(false)}
+        onSaved={(res) => {
+          setMessage({ type: 'success', text: `Target role updated to "${res.target_career_title}"!` });
+          setTimeout(() => setMessage(null), 4000);
+        }}
+      />
+
       {/* Header */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs flex items-center justify-between">
         <div>
@@ -98,6 +111,37 @@ export default function ProfilePage() {
         <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
           Role: {user?.role || 'student'}
         </span>
+      </div>
+
+      {/* Active Target Role Summary Card */}
+      <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center space-x-3.5">
+          <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+            {profile?.is_custom_role ? <Sparkles size={20} /> : <Compass size={20} />}
+          </div>
+          <div>
+            <div className="flex items-center space-x-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Active Target Role
+              </span>
+              {profile?.is_custom_role && (
+                <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 text-[10px] font-bold">
+                  Custom Role
+                </span>
+              )}
+            </div>
+            <div className="text-base font-bold text-slate-900">
+              {profile?.target_career_title || profile?.custom_target_role || 'Not selected yet'}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setRoleModalOpen(true)}
+          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer shrink-0"
+        >
+          Switch Target Role
+        </button>
       </div>
 
       {message && (

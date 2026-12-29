@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS student_profiles (
     current_academic_year VARCHAR(50) NOT NULL,
     graduation_year INTEGER NOT NULL,
     target_career_id INTEGER,
+    custom_role_id INTEGER,
+    custom_target_role VARCHAR(150),
+    is_custom_role BOOLEAN DEFAULT FALSE,
     bio TEXT,
     github_url VARCHAR(255),
     linkedin_url VARCHAR(255),
@@ -81,6 +84,8 @@ CREATE TABLE IF NOT EXISTS skill_gap_analyses (
     id SERIAL PRIMARY KEY,
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     career_id INTEGER REFERENCES career_paths(id) ON DELETE CASCADE,
+    custom_role_id INTEGER,
+    custom_role_title VARCHAR(150),
     overall_readiness_score NUMERIC(5,2) NOT NULL,
     summary TEXT,
     strength_analysis JSONB,
@@ -96,6 +101,8 @@ CREATE TABLE IF NOT EXISTS roadmaps (
     id SERIAL PRIMARY KEY,
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     career_id INTEGER REFERENCES career_paths(id) ON DELETE CASCADE,
+    custom_role_id INTEGER,
+    custom_role_title VARCHAR(150),
     title VARCHAR(255) NOT NULL,
     overview TEXT,
     estimated_duration_weeks INTEGER DEFAULT 16,
@@ -190,6 +197,28 @@ CREATE TABLE IF NOT EXISTS anonymous_resource_searches (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     last_search_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 16. Per-User Custom Target Roles (AI-generated requirements, projects, and resources)
+CREATE TABLE IF NOT EXISTS user_custom_roles (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    role_title VARCHAR(150) NOT NULL,
+    category VARCHAR(100) DEFAULT 'Custom Career Track',
+    description TEXT,
+    industry_expectations TEXT,
+    average_salary_range VARCHAR(100),
+    demand_level VARCHAR(50) DEFAULT 'High',
+    required_skills JSONB,
+    tools_and_technologies JSONB,
+    projects JSONB,
+    resources JSONB,
+    ai_provider VARCHAR(150),
+    ai_generated BOOLEAN DEFAULT FALSE,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_custom_roles_user ON user_custom_roles(user_id);
 
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_student_skills_user ON student_skills(user_id);
